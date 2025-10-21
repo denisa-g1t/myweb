@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PhotoBoothDen</title>
+    <style>
+      body {
+        background-color: rgb(18, 132, 128);
+        font-family: Arial, Helvetica, sans-serif;
+        text-align: center;
+        color: azure;
+        padding: 20px;
+      }
+
+      video {
+        margin-top: 15px;
+        border-radius: 8px;
+        display: none;
+      }
+
+      button {
+        margin-top: 15px;
+        padding: 10px 20px;
+        font-size: 16px;
+        border: none;
+        border-radius: 8px;
+        background-color: #ffffff;
+        color: rgb(18, 132, 128);
+        cursor: pointer;
+        transition: 0.2s;
+      }
+
+      button:hover {
+        background-color: #e2e2e2;
+      }
+
+      #downloadLink {
+        display: none;
+        text-decoration: none;
+        color: white;
+        background: #28a745;
+        padding: 10px 20px;
+        border-radius: 8px;
+        margin-top: 15px;
+        display: inline-block;
+      }
+
+      #snapshot {
+        display: none;
+        margin-top: 15px;
+        border-radius: 8px;
+        max-width: 90%;
+      }
+
+      #cameraContainer {
+        position: relative;
+        display: inline-block;
+        margin-top: 20px;
+      }
+
+      #canvas {
+        border-radius: 8px;
+        display: none;
+      }
+
+      .sticker-panel {
+        background: rgba(255, 255, 255, 0.9);
+        padding: 10px;
+        border-radius: 8px;
+        margin: 15px auto;
+        max-width: 400px;
+        display: none;
+      }
+
+      .sticker-panel h3 {
+        color: rgb(18, 132, 128);
+        margin-top: 0;
+        font-size: 16px;
+      }
+
+      .sticker-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .sticker-icon {
+        width: 35px;
+        height: 35px;
+        cursor: grab;
+        border: 2px solid transparent;
+        border-radius: 5px;
+        transition: 0.2s;
+        user-select: none;
+      }
+
+      .sticker-icon:hover {
+        border-color: rgb(18, 132, 128);
+        transform: scale(1.1);
+      }
+
+      .sticker-icon:active {
+        cursor: grabbing;
+      }
+
+      .placed-sticker {
+        position: absolute;
+        cursor: move;
+        user-select: none;
+        touch-action: none;
+        z-index: 10;
+      }
+
+      .placed-sticker:hover {
+        filter: brightness(1.2);
+      }
+
+      .delete-btn {
+        position: absolute;
+        top: -10px;
+        right: -10px;
+        background: red;
+        color: white;
+        border: none;
+        border-radius: 50%;
+        width: 25px;
+        height: 25px;
+        cursor: pointer;
+        font-size: 14px;
+        padding: 0;
+        line-height: 1;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h2>Capture with <b>PhotoBoothDen</b></h2>
+    <p>Make your own picture with <b>PhotoBoothDen</b> stickers!</p>
+
+    <button id="cameraButton">Open Camera</button>
+    <br />
+
+    <div class="sticker-panel" id="stickerPanel">
+      <h3>add your favourite sticker!!</h3>
+      <div class="sticker-grid" id="stickerGrid"></div>
+    </div>
+
+    <div id="cameraContainer">
+      <video id="video" autoplay playsinline width="640" height="480"></video>
+      <canvas id="canvas" width="640" height="480"></canvas>
+    </div>
+    <br />
+
+    <button id="shutterButton" disabled style="display: none">Take Photo</button>
+    <button id="retakeButton" style="display: none">Retake Photo</button>
+    <br />
+
+    <img id="snapshot" alt="Your captured photo will appear here" />
+    <br />
+
+    <a id="downloadLink" download="photobooth-capture.png" style="display: none">Download Photo</a>
+
+    <script>
+      const cameraButton = document.getElementById('cameraButton');
+      const shutterButton = document.getElementById('shutterButton');
+      const retakeButton = document.getElementById('retakeButton');
+      const video = document.getElementById('video');
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d');
+      const snapshot = document.getElementById('snapshot');
+      const downloadLink = document.getElementById('downloadLink');
+      const cameraContainer = document.getElementById('cameraContainer');
+      const stickerPanel = document.getElementById('stickerPanel');
+      const stickerGrid = document.getElementById('stickerGrid');
+      
+      let stream;
+      let placedStickers = [];
+
+      // Minecraft-themed emoji stickers
+      const stickers = [
+        '⛏️', '🗡️', '🪓', '🏹', '🛡️',
+        '💎', '🔥', '⚡', '💧', '🌿',
+        '🧱', '🪨', '🌲', '🌾', '🍖',
+        '🐷', '🐮', '🐔', '🐑', '🧟',
+        '💀', '🕷️', '🕸️', '👾', '🎯'
+      ];
+
+      // Create sticker grid
+      stickers.forEach(sticker => {
+        const stickerDiv = document.createElement('div');
+        stickerDiv.className = 'sticker-icon';
+        stickerDiv.textContent = sticker;
+        stickerDiv.style.fontSize = '28px';
+        stickerDiv.draggable = true;
+        
+        stickerDiv.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', sticker);
+        });
+
+        // Touch support
+        stickerDiv.addEventListener('touchstart', (e) => {
+          e.preventDefault();
+          const touch = e.touches[0];
+          const clone = stickerDiv.cloneNode(true);
+          clone.style.position = 'fixed';
+          clone.style.pointerEvents = 'none';
+          clone.style.left = touch.clientX - 25 + 'px';
+          clone.style.top = touch.clientY - 25 + 'px';
+          clone.id = 'dragging-clone';
+          document.body.appendChild(clone);
+        });
+
+        stickerGrid.appendChild(stickerDiv);
+      });
+
+      // Open Camera
+      cameraButton.addEventListener('click', async () => {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ 
+            video: { width: 640, height: 480 } 
+          });
+          video.srcObject = stream;
+          video.style.display = 'block';
+          shutterButton.disabled = false;
+          shutterButton.style.display = 'inline-block';
+          stickerPanel.style.display = 'block';
+          cameraButton.style.display = 'none';
+        } catch (err) {
+          console.error('Error accessing camera:', err);
+          alert('Camera access was denied or is not supported on this device.');
+        }
+      });
+
+      // Drag and drop on camera container
+      cameraContainer.addEventListener('dragover', (e) => {
+        e.preventDefault();
+      });
+
+      cameraContainer.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const stickerText = e.dataTransfer.getData('text/plain');
+        const rect = cameraContainer.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        addSticker(stickerText, x, y);
+      });
+
+      // Touch drop support
+      document.addEventListener('touchmove', (e) => {
+        const clone = document.getElementById('dragging-clone');
+        if (clone) {
+          const touch = e.touches[0];
+          clone.style.left = touch.clientX - 25 + 'px';
+          clone.style.top = touch.clientY - 25 + 'px';
+        }
+      });
+
+      document.addEventListener('touchend', (e) => {
+        const clone = document.getElementById('dragging-clone');
+        if (clone) {
+          const touch = e.changedTouches[0];
+          const rect = cameraContainer.getBoundingClientRect();
+          
+          if (touch.clientX >= rect.left && touch.clientX <= rect.right &&
+              touch.clientY >= rect.top && touch.clientY <= rect.bottom) {
+            const x = touch.clientX - rect.left;
+            const y = touch.clientY - rect.top;
+            const stickerText = clone.textContent;
+            addSticker(stickerText, x, y);
+          }
+          
+          clone.remove();
+        }
+      });
+
+      // Add sticker to camera view
+      function addSticker(text, x, y) {
+        const sticker = document.createElement('div');
+        sticker.className = 'placed-sticker';
+        sticker.textContent = text;
+        sticker.style.fontSize = '50px';
+        sticker.style.left = (x - 25) + 'px';
+        sticker.style.top = (y - 25) + 'px';
+
+        // Delete button
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'delete-btn';
+        deleteBtn.textContent = '×';
+        deleteBtn.onclick = () => {
+          const index = placedStickers.indexOf(sticker);
+          if (index > -1) placedStickers.splice(index, 1);
+          sticker.remove();
+        };
+        sticker.appendChild(deleteBtn);
+
+        // Make draggable
+        let isDragging = false;
+        let currentX, currentY, initialX, initialY;
+
+        sticker.addEventListener('mousedown', dragStart);
+        sticker.addEventListener('touchstart', dragStart);
+
+        function dragStart(e) {
+          if (e.target.className === 'delete-btn') return;
+          isDragging = true;
+          
+          if (e.type === 'touchstart') {
+            initialX = e.touches[0].clientX - sticker.offsetLeft;
+            initialY = e.touches[0].clientY - sticker.offsetTop;
+          } else {
+            initialX = e.clientX - sticker.offsetLeft;
+            initialY = e.clientY - sticker.offsetTop;
+          }
+        }
+
+        document.addEventListener('mousemove', drag);
+        document.addEventListener('touchmove', drag);
+
+        function drag(e) {
+          if (!isDragging) return;
+          e.preventDefault();
+
+          if (e.type === 'touchmove') {
+            currentX = e.touches[0].clientX - initialX;
+            currentY = e.touches[0].clientY - initialY;
+          } else {
+            currentX = e.clientX - initialX;
+            currentY = e.clientY - initialY;
+          }
+
+          sticker.style.left = currentX + 'px';
+          sticker.style.top = currentY + 'px';
+        }
+
+        document.addEventListener('mouseup', () => isDragging = false);
+        document.addEventListener('touchend', () => isDragging = false);
+
+        cameraContainer.appendChild(sticker);
+        placedStickers.push(sticker);
+      }
+
+      // Capture Photo with stickers
+      shutterButton.addEventListener('click', () => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        // Draw video frame
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        // Draw stickers on canvas
+        const videoRect = video.getBoundingClientRect();
+        const scaleX = canvas.width / video.offsetWidth;
+        const scaleY = canvas.height / video.offsetHeight;
+
+        placedStickers.forEach(sticker => {
+          const x = parseFloat(sticker.style.left) * scaleX;
+          const y = parseFloat(sticker.style.top) * scaleY;
+          const fontSize = 50 * Math.min(scaleX, scaleY);
+          
+          ctx.font = `${fontSize}px Arial`;
+          ctx.fillText(sticker.textContent.replace('×', ''), x, y + fontSize * 0.8);
+        });
+
+        // Convert to image
+        const imageData = canvas.toDataURL('image/png');
+        snapshot.src = imageData;
+        snapshot.style.display = 'block';
+        downloadLink.href = imageData;
+        downloadLink.style.display = 'inline-block';
+
+        // Hide camera, show retake
+        video.style.display = 'none';
+        shutterButton.style.display = 'none';
+        retakeButton.style.display = 'inline-block';
+        stickerPanel.style.display = 'none';
+        placedStickers.forEach(s => s.style.display = 'none');
+      });
+
+      // Retake photo
+      retakeButton.addEventListener('click', () => {
+        snapshot.style.display = 'none';
+        downloadLink.style.display = 'none';
+        video.style.display = 'block';
+        shutterButton.style.display = 'inline-block';
+        retakeButton.style.display = 'none';
+        stickerPanel.style.display = 'block';
+        placedStickers.forEach(s => s.style.display = 'block');
+      });
+    </script>
+  </body>
+</html>
